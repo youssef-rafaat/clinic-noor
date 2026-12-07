@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { scroll-behavior: smooth; }
+body { @apply bg-[#f6faf8] text-slate-800 antialiased dark:bg-[#0a1412] dark:text-slate-100; }
+::selection { @apply bg-brand-200 text-brand-900; }
+.card { @apply rounded-3xl border border-slate-200/80 bg-white shadow-[0_18px_40px_-30px_rgba(15,23,42,0.35)] dark:border-white/10 dark:bg-[#0f1c19]; }
+.chip { @apply rounded-full border px-4 py-2 text-sm font-semibold transition; }
+.fade-in { animation: fadeIn .28s ease-out both; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
