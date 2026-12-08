@@ -38,9 +38,21 @@ export interface DayOption {
   full: string;
 }
 
+export type SlotState = 'free' | 'past' | 'booked';
+
 const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const SLOTS = ['10:00 ص', '10:30 ص', '11:00 ص', '11:30 ص', '12:00 م', '12:30 م', '1:00 م', '2:00 م', '2:30 م', '3:00 م', '4:00 م', '4:30 م', '5:00 م', '5:30 م', '6:00 م', '6:30 م', '7:00 م'];
+
+function slotToMinutes(label: string): number {
+  const m = /^(\d{1,2}):(\d{2})\s*([صم])$/.exec(label.trim());
+  if (!m) return NaN;
+  let hours = Number(m[1]) % 12;
+  if (m[3] === 'م') hours += 12;
+  return hours * 60 + Number(m[2]);
+}
+
+const SLOT_MINUTES = SLOTS.map(slotToMinutes);
 
 const DOCTORS: Doctor[] = [
   { id: 1, name: 'د. سارة عبد الرحمن', specialty: 'أسنان', title: 'استشاري تجميل وتقويم الأسنان', rating: 4.9, reviews: 312, fee: 350, nextSlot: 'النهاردة ٦:٣٠ م', initials: 'س ع', tint: 'from-teal-500 to-emerald-500' },
@@ -108,10 +120,18 @@ export class ClinicService {
     return f === 'الكل' ? this.doctors() : this.doctors().filter((d) => d.specialty === f);
   });
 
+  /** حجوزات لسه جاية (مؤكدة وميعادها مجاش). */
   readonly upcoming = computed(() =>
     this.bookings()
-      .filter((b) => b.status === 'confirmed')
-      .sort((a, b) => a.date.localeCompare(b.date))
+      .filter((b) => b.status === 'confirmed' && !this.isBookingPast(b))
+      .sort((a, b) => this.bookingStart(a) - this.bookingStart(b))
+  );
+
+  /** حجوزات ميعادها عدّى. */
+  readonly pastBookings = computed(() =>
+    this.bookings()
+      .filter((b) => b.status === 'confirmed' && this.isBookingPast(b))
+      .sort((a, b) => this.bookingStart(b) - this.bookingStart(a))
   );
 
   constructor() {
@@ -143,16 +163,68 @@ export class ClinicService {
     root.classList.toggle('light', t === 'light');
   }
 
-  isSlotTaken(doctorId: number, dateIso: string, slotIndex: number): boolean {
+  private todayIso(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  /** الميعاد اللي وقته عدّى (أو اليوم نفسه عدّى) مش متاح. */
+  isSlotPast(dateIso: string, slotIndex: number): boolean {
     if (!dateIso) return false;
+    const minutes = SLOT_MINUTES[slotIndex];
+    if (Number.isNaN(minutes)) return false;
+    const today = this.todayIso();
+    if (dateIso < today) return true;
+    if (dateIso > today) return false;
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes() >= minutes;
+  }
+
+  /** الميعاد محجوز فعلًا لنفس الدكتور (الحجز الملغي بيفتح الميعاد تاني). */
+  isSlotBooked(doctorId: number, dateIso: string, slotIndex: number): boolean {
+    if (!dateIso || !doctorId) return false;
+    const time = SLOTS[slotIndex];
+    if (!time) return false;
+    return this.bookings().some(
+      (b) => b.status === 'confirmed' && b.doctorId === doctorId && b.date === dateIso && b.time === time
+    );
+  }
+
+  slotState(doctorId: number, dateIso: string, slotIndex: number): SlotState {
+    if (!dateIso) return 'free';
+    if (this.isSlotPast(dateIso, slotIndex)) return 'past';
+    if (this.isSlotBooked(doctorId, dateIso, slotIndex)) return 'booked';
     const seed = doctorId * 13 + slotIndex * 7 + dateIso.slice(-2).charCodeAt(0);
-    return seed % 5 === 0 || seed % 11 === 0;
+    return seed % 5 === 0 || seed % 11 === 0 ? 'booked' : 'free';
+  }
+
+  private firstBookableDay(doctorId: number | null): string {
+    const days = this.days();
+    if (doctorId === null) return days[0].iso;
+    for (const day of days) {
+      for (let i = 0; i < SLOTS.length; i++) {
+        if (this.slotState(doctorId, day.iso, i) === 'free') return day.iso;
+      }
+    }
+    return days[0].iso;
+  }
+
+  private bookingStart(b: Booking): number {
+    const [y, m, d] = b.date.split('-').map(Number);
+    const minutes = slotToMinutes(b.time);
+    if (!y || !m || !d || Number.isNaN(minutes)) return 0;
+    return new Date(y, m - 1, d, Math.floor(minutes / 60), minutes % 60).getTime();
+  }
+
+  isBookingPast(b: Booking): boolean {
+    const start = this.bookingStart(b);
+    return start > 0 && start <= Date.now();
   }
 
   openBooking(doctor?: Doctor): void {
     this.lastBooking.set(null);
     this.selectedDoctorId.set(doctor ? doctor.id : null);
-    this.selectedDate.set(this.days()[0].iso);
+    this.selectedDate.set(this.firstBookableDay(doctor ? doctor.id : null));
     this.selectedTime.set(null);
     this.patientName.set('');
     this.patientPhone.set('');
@@ -166,8 +238,13 @@ export class ClinicService {
   }
 
   next(): void {
-    if (this.step() === 1 && this.selectedDoctorId() !== null) this.step.set(2);
-    else if (this.step() === 2 && this.selectedDate() && this.selectedTime()) this.step.set(3);
+    if (this.step() === 1 && this.selectedDoctorId() !== null) {
+      const current = this.selectedDate();
+      const hasFree = current !== null && SLOTS.some((_, i) => this.slotState(this.selectedDoctorId()!, current, i) === 'free');
+      if (!hasFree) this.selectedDate.set(this.firstBookableDay(this.selectedDoctorId()));
+      this.selectedTime.set(null);
+      this.step.set(2);
+    } else if (this.step() === 2 && this.selectedDate() && this.selectedTime()) this.step.set(3);
     else if (this.step() === 3 && this.formValid()) this.confirm();
   }
 
@@ -198,6 +275,14 @@ export class ClinicService {
     const doctor = this.selectedDoctor();
     const date = this.days().find((d) => d.iso === this.selectedDate());
     if (!doctor || !date || !this.selectedTime()) return;
+    const slotIndex = SLOTS.indexOf(this.selectedTime()!);
+    if (slotIndex < 0) return;
+    // حماية أخيرة: ميعاد فات أو محجوز ميتحجزش حتى لو الحالة قديمة في الشاشة
+    if (this.slotState(doctor.id, date.iso, slotIndex) !== 'free') {
+      this.selectedTime.set(null);
+      this.step.set(2);
+      return;
+    }
     const booking: Booking = {
       id: `bk-${Date.now()}`,
       code: `NR-${Math.floor(1000 + Math.random() * 9000)}`,

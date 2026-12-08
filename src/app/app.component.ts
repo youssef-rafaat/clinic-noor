@@ -227,7 +227,7 @@ import { BookingComponent } from './booking.component';
             <button (click)="svc.openBooking()" class="self-start rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-700 sm:self-auto">حجز جديد</button>
           </div>
 
-          @if (svc.upcoming().length === 0) {
+          @if (svc.upcoming().length === 0 && svc.pastBookings().length === 0) {
             <div class="card mt-6 flex flex-col items-center gap-3 p-10 text-center">
               <span class="grid h-14 w-14 place-items-center rounded-full bg-slate-100 text-slate-400 dark:bg-white/5"><app-icon name="calendar" [size]="26" /></span>
               <p class="font-bold text-slate-800 dark:text-slate-100">مفيش حجوزات لسه</p>
@@ -253,6 +253,25 @@ import { BookingComponent } from './booking.component';
                   <div class="flex items-center gap-2 sm:ms-auto">
                     <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">مؤكد</span>
                     <button (click)="svc.cancel(b.id)" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-500 transition hover:border-rose-300 hover:text-rose-600 dark:border-white/10 dark:text-slate-400">إلغاء</button>
+                  </div>
+                </div>
+              }
+              @for (b of svc.pastBookings(); track b.id) {
+                <div class="card flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
+                  <div class="flex items-center gap-3">
+                    <div class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-400">
+                      <div class="text-center leading-none">
+                        <p class="text-lg font-black">{{ b.date.slice(-2) }}</p>
+                        <p class="mt-0.5 text-[10px] font-bold opacity-70">{{ monthOf(b.date) }}</p>
+                      </div>
+                    </div>
+                    <div>
+                      <p class="font-bold text-slate-900 dark:text-white">{{ b.doctorName }}</p>
+                      <p class="text-xs text-slate-500 dark:text-slate-400">{{ b.specialty }} · {{ b.time }} · كود {{ b.code }}</p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 sm:ms-auto">
+                    <span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-400">منتهي</span>
                   </div>
                 </div>
               }

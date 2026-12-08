@@ -86,11 +86,17 @@ import { IconComponent } from './icon.component';
               <p class="mb-2 text-sm font-bold text-slate-700 dark:text-slate-200">اختار الميعاد</p>
               <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 @for (t of svc.slots; track t; let i = $index) {
-                  @if (svc.isSlotTaken(svc.selectedDoctorId() ?? 0, svc.selectedDate() ?? '', i)) {
-                    <div class="rounded-xl border border-dashed border-slate-200 px-2 py-2 text-center text-xs text-slate-300 line-through dark:border-white/10 dark:text-slate-600">{{ t }}</div>
-                  } @else {
-                    <button (click)="svc.selectedTime.set(t)" class="rounded-xl border px-2 py-2 text-xs font-semibold transition"
-                      [class]="svc.selectedTime() === t ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 text-slate-600 hover:border-brand-300 dark:border-white/10 dark:text-slate-300'">{{ t }}</button>
+                  @switch (svc.slotState(svc.selectedDoctorId() ?? 0, svc.selectedDate() ?? '', i)) {
+                    @case ('past') {
+                      <div class="rounded-xl border border-dashed border-slate-200 px-2 py-2 text-center text-xs text-slate-300 line-through dark:border-white/10 dark:text-slate-600" title="الوقت ده فات">{{ t }}</div>
+                    }
+                    @case ('booked') {
+                      <div class="rounded-xl border border-dashed border-slate-200 px-2 py-2 text-center text-xs text-slate-300 line-through dark:border-white/10 dark:text-slate-600" title="محجوز">{{ t }}</div>
+                    }
+                    @default {
+                      <button (click)="svc.selectedTime.set(t)" class="rounded-xl border px-2 py-2 text-xs font-semibold transition"
+                        [class]="svc.selectedTime() === t ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 text-slate-600 hover:border-brand-300 dark:border-white/10 dark:text-slate-300'">{{ t }}</button>
+                    }
                   }
                 }
               </div>
