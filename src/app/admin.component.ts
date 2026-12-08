@@ -19,7 +19,7 @@ interface AdminBooking {
 const KEY_STORAGE = 'noor-admin-key';
 
 @Component({
-  selector: 'app-admin',
+  selector: 'app-root',
   standalone: true,
   imports: [FormsModule],
   template: `
