@@ -136,7 +136,7 @@ import { IconComponent } from './icon.component';
                   <app-icon name="check" [size]="30" [weight]="2.2" />
                 </div>
                 <h4 class="text-xl font-black text-slate-900 dark:text-white">تم تأكيد الحجز</h4>
-                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">هنبعتلك رسالة تأكيد على {{ b.phone }}</p>
+                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">الحجز محفوظ في العيادة. احتفظ بالكود ده، وتقدر تلغي حجزك في أي وقت من «مواعيدي».</p>
                 <div class="mx-auto mt-5 max-w-sm rounded-2xl border border-dashed border-brand-300 bg-brand-50/60 p-4 text-right dark:border-brand-500/30 dark:bg-brand-500/10">
                   <div class="flex items-center justify-between"><span class="text-xs text-slate-500 dark:text-slate-400">كود الحجز</span><span class="font-mono text-lg font-black tracking-wider text-brand-700 dark:text-brand-300">{{ b.code }}</span></div>
                   <div class="mt-3 space-y-1.5 text-sm">
@@ -152,6 +152,9 @@ import { IconComponent } from './icon.component';
 
           <!-- footer -->
           <div class="border-t border-slate-200/80 px-5 py-4 dark:border-white/10">
+            @if (svc.bookingError()) {
+              <p class="mb-3 rounded-xl bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">{{ svc.bookingError() }}</p>
+            }
             @if (svc.step() < 4) {
               <div class="flex items-center gap-3">
                 @if (svc.step() > 1) {
@@ -159,7 +162,7 @@ import { IconComponent } from './icon.component';
                 }
                 <button (click)="svc.next()" [disabled]="!svc.canContinue()"
                   class="flex-1 rounded-xl bg-brand-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none dark:disabled:bg-white/10 dark:disabled:text-slate-500">
-                  {{ svc.step() === 3 ? 'تأكيد الحجز' : 'التالي' }}
+                  {{ svc.step() === 3 ? (svc.saving() ? 'بيحجز...' : 'تأكيد الحجز') : 'التالي' }}
                 </button>
               </div>
             } @else {

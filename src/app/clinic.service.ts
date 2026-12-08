@@ -13,6 +13,8 @@ export interface Doctor {
   tint: string;
 }
 
+export type BookingStatus = 'confirmed' | 'done' | 'cancelled';
+
 export interface Booking {
   id: string;
   code: string;
@@ -27,7 +29,7 @@ export interface Booking {
   notes: string;
   fee: number;
   createdAt: number;
-  status: 'confirmed' | 'cancelled';
+  status: BookingStatus;
 }
 
 export interface DayOption {
@@ -43,6 +45,8 @@ export type SlotState = 'free' | 'past' | 'booked';
 const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const SLOTS = ['10:00 ص', '10:30 ص', '11:00 ص', '11:30 ص', '12:00 م', '12:30 م', '1:00 م', '2:00 م', '2:30 م', '3:00 م', '4:00 م', '4:30 م', '5:00 م', '5:30 م', '6:00 م', '6:30 م', '7:00 م'];
+
+const MY_CODES_KEY = 'noor-my-codes';
 
 function slotToMinutes(label: string): number {
   const m = /^(\d{1,2}):(\d{2})\s*([صم])$/.exec(label.trim());
@@ -76,6 +80,23 @@ const SPECIALTIES = [
   { name: 'تحاليل', icon: 'flask' }
 ];
 
+/** A booking as the API returns it. */
+interface ApiBooking {
+  id: string;
+  code: string;
+  doctorId: number;
+  doctorName: string;
+  specialty: string;
+  date: string;
+  time: string;
+  name: string;
+  phone: string;
+  notes: string;
+  fee: number;
+  status: BookingStatus;
+  createdAt: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ClinicService {
   readonly doctors = signal<Doctor[]>(DOCTORS);
@@ -93,6 +114,12 @@ export class ClinicService {
   readonly patientNotes = signal('');
   readonly lastBooking = signal<Booking | null>(null);
   readonly specialtyFilter = signal<string>('الكل');
+
+  /** Slots the clinic's server says are already taken (doctor|date|slot). */
+  readonly takenSlots = signal<string[]>([]);
+  readonly saving = signal(false);
+  readonly bookingError = signal('');
+  readonly listError = signal('');
 
   readonly selectedDoctor = computed(() => this.doctors().find((d) => d.id === this.selectedDoctorId()) ?? null);
 
@@ -127,23 +154,99 @@ export class ClinicService {
       .sort((a, b) => this.bookingStart(a) - this.bookingStart(b))
   );
 
-  /** حجوزات ميعادها عدّى. */
+  /** حجوزات ميعادها عدّى أو العيادة خلّصتها. */
   readonly pastBookings = computed(() =>
     this.bookings()
-      .filter((b) => b.status === 'confirmed' && this.isBookingPast(b))
+      .filter((b) => b.status === 'done' || (b.status === 'confirmed' && this.isBookingPast(b)))
       .sort((a, b) => this.bookingStart(b) - this.bookingStart(a))
   );
 
   constructor() {
     try {
-      const raw = localStorage.getItem('noor-bookings');
-      if (raw) this.bookings.set(JSON.parse(raw) as Booking[]);
       const t = localStorage.getItem('noor-theme');
       this.theme.set(t === 'dark' ? 'dark' : 'light');
     } catch {
       /* storage unavailable */
     }
     this.applyTheme(this.theme());
+    void this.loadMine();
+  }
+
+  /** الحجوزات اللي اتعملت من المتصفح ده بتتخزن على السيرفر، وإحنا بنحفظ أكوادها بس هنا. */
+  private myCodes(): string[] {
+    try {
+      const raw = localStorage.getItem(MY_CODES_KEY);
+      const list = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private rememberCode(code: string): void {
+    try {
+      const codes = Array.from(new Set([code, ...this.myCodes()])).slice(0, 50);
+      localStorage.setItem(MY_CODES_KEY, JSON.stringify(codes));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async loadMine(): Promise<void> {
+    const codes = this.myCodes();
+    if (!codes.length) {
+      this.bookings.set([]);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/bookings?codes=${encodeURIComponent(codes.join(','))}`);
+      if (!res.ok) {
+        this.listError.set('مش قادرين نجيب حجوزاتك دلوقتي. جرّب تحديث الصفحة.');
+        return;
+      }
+      const data = (await res.json()) as { bookings?: ApiBooking[] };
+      this.bookings.set((data.bookings ?? []).map((row) => this.mapBooking(row)));
+      this.listError.set('');
+    } catch {
+      this.listError.set('مفيش اتصال بالسيرفر. جرّب تحديث الصفحة.');
+    }
+  }
+
+  private mapBooking(row: ApiBooking): Booking {
+    const date = String(row.date);
+    const [y, m, d] = date.split('-').map(Number);
+    const label = y && m && d ? `${DAY_NAMES[new Date(y, m - 1, d).getDay()]} ${d} ${MONTHS[m - 1]}` : date;
+    return {
+      id: String(row.id),
+      code: row.code,
+      doctorId: Number(row.doctorId),
+      doctorName: row.doctorName,
+      specialty: row.specialty,
+      date,
+      dateLabel: label,
+      time: row.time,
+      name: row.name,
+      phone: row.phone,
+      notes: row.notes ?? '',
+      fee: Number(row.fee ?? 0),
+      createdAt: Date.parse(row.createdAt) || Date.now(),
+      status: row.status
+    };
+  }
+
+  /** بيجيب المواعيد المحجوزة فعلًا من السيرفر عشان تظهر مقفولة لأي حد داخل من أي جهاز. */
+  async loadAvailability(): Promise<void> {
+    const days = this.days();
+    const from = days[0].iso;
+    const to = days[days.length - 1].iso;
+    try {
+      const res = await fetch(`/api/bookings?from=${from}&to=${to}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { taken?: { doctorId: number; date: string; time: string }[] };
+      this.takenSlots.set((data.taken ?? []).map((t) => `${t.doctorId}|${t.date}|${t.time}`));
+    } catch {
+      /* السيرفر مش متاح: الأزرار هتفضل زي ما هي والسيرفر هيرفض الحجز المكرر */
+    }
   }
 
   toggleTheme(): void {
@@ -185,8 +288,9 @@ export class ClinicService {
     if (!dateIso || !doctorId) return false;
     const time = SLOTS[slotIndex];
     if (!time) return false;
+    if (this.takenSlots().includes(`${doctorId}|${dateIso}|${time}`)) return true;
     return this.bookings().some(
-      (b) => b.status === 'confirmed' && b.doctorId === doctorId && b.date === dateIso && b.time === time
+      (b) => b.status !== 'cancelled' && b.doctorId === doctorId && b.date === dateIso && b.time === time
     );
   }
 
@@ -223,6 +327,7 @@ export class ClinicService {
 
   openBooking(doctor?: Doctor): void {
     this.lastBooking.set(null);
+    this.bookingError.set('');
     this.selectedDoctorId.set(doctor ? doctor.id : null);
     this.selectedDate.set(this.firstBookableDay(doctor ? doctor.id : null));
     this.selectedTime.set(null);
@@ -231,6 +336,7 @@ export class ClinicService {
     this.patientNotes.set('');
     this.step.set(doctor ? 2 : 1);
     this.bookingOpen.set(true);
+    void this.loadAvailability();
   }
 
   closeBooking(): void {
@@ -243,9 +349,10 @@ export class ClinicService {
       const hasFree = current !== null && SLOTS.some((_, i) => this.slotState(this.selectedDoctorId()!, current, i) === 'free');
       if (!hasFree) this.selectedDate.set(this.firstBookableDay(this.selectedDoctorId()));
       this.selectedTime.set(null);
+      this.bookingError.set('');
       this.step.set(2);
     } else if (this.step() === 2 && this.selectedDate() && this.selectedTime()) this.step.set(3);
-    else if (this.step() === 3 && this.formValid()) this.confirm();
+    else if (this.step() === 3 && this.formValid()) void this.confirm();
   }
 
   back(): void {
@@ -265,56 +372,95 @@ export class ClinicService {
       case 2:
         return !!this.selectedDate() && !!this.selectedTime();
       case 3:
-        return this.formValid();
+        return this.formValid() && !this.saving();
       default:
         return true;
     }
   });
 
-  confirm(): void {
+  /** الحجز بقى بيتسجل على السيرفر: الكود ومنع التكرار والتحقق من الميعاد كله هناك. */
+  async confirm(): Promise<void> {
     const doctor = this.selectedDoctor();
     const date = this.days().find((d) => d.iso === this.selectedDate());
-    if (!doctor || !date || !this.selectedTime()) return;
-    const slotIndex = SLOTS.indexOf(this.selectedTime()!);
+    if (!doctor || !date || !this.selectedTime() || this.saving()) return;
+    const slot = this.selectedTime()!;
+    const slotIndex = SLOTS.indexOf(slot);
     if (slotIndex < 0) return;
-    // حماية أخيرة: ميعاد فات أو محجوز ميتحجزش حتى لو الحالة قديمة في الشاشة
+
+    // حماية أخيرة في الشاشة: ميعاد فات أو محجوز ميتحجزش
     if (this.slotState(doctor.id, date.iso, slotIndex) !== 'free') {
       this.selectedTime.set(null);
       this.step.set(2);
       return;
     }
-    const booking: Booking = {
-      id: `bk-${Date.now()}`,
-      code: `NR-${Math.floor(1000 + Math.random() * 9000)}`,
-      doctorId: doctor.id,
-      doctorName: doctor.name,
-      specialty: doctor.specialty,
-      date: date.iso,
-      dateLabel: date.full,
-      time: this.selectedTime()!,
-      name: this.patientName().trim(),
-      phone: this.patientPhone().trim(),
-      notes: this.patientNotes().trim(),
-      fee: doctor.fee,
-      createdAt: Date.now(),
-      status: 'confirmed'
-    };
-    this.bookings.update((list) => [booking, ...list]);
-    this.persist();
-    this.lastBooking.set(booking);
-    this.step.set(4);
-  }
 
-  cancel(id: string): void {
-    this.bookings.update((list) => list.map((b) => (b.id === id ? { ...b, status: 'cancelled' as const } : b)));
-    this.persist();
-  }
-
-  private persist(): void {
+    this.saving.set(true);
+    this.bookingError.set('');
     try {
-      localStorage.setItem('noor-bookings', JSON.stringify(this.bookings()));
+      const res = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: this.patientName().trim(),
+          phone: this.patientPhone().trim(),
+          doctorId: doctor.id,
+          date: date.iso,
+          slot,
+          notes: this.patientNotes().trim()
+        })
+      });
+
+      if (res.status === 409) {
+        this.bookingError.set('الميعاد ده اتحجز للتو. اختار ميعاد تاني.');
+        await this.loadAvailability();
+        this.selectedTime.set(null);
+        this.step.set(2);
+        return;
+      }
+      if (res.status === 400) {
+        this.bookingError.set('الميعاد ده مش متاح خلاص. اختار ميعاد تاني.');
+        await this.loadAvailability();
+        this.selectedTime.set(null);
+        this.step.set(2);
+        return;
+      }
+      if (!res.ok) {
+        this.bookingError.set('حصلت مشكلة في الحجز. جرّب تاني بعد شوية.');
+        return;
+      }
+
+      const data = (await res.json()) as { booking: ApiBooking };
+      const booking = this.mapBooking(data.booking);
+      this.rememberCode(booking.code);
+      this.bookings.update((list) => [booking, ...list.filter((b) => b.code !== booking.code)]);
+      this.lastBooking.set(booking);
+      this.step.set(4);
+      void this.loadAvailability();
     } catch {
-      /* ignore */
+      this.bookingError.set('مفيش اتصال بالسيرفر. اتأكد من النت وجرّب تاني.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async cancel(id: string): Promise<void> {
+    const booking = this.bookings().find((b) => b.id === id);
+    if (!booking) return;
+    this.listError.set('');
+    try {
+      const res = await fetch('/api/bookings/cancel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: booking.code })
+      });
+      if (!res.ok) {
+        this.listError.set('معرفناش نلغي الحجز. جرّب تاني أو كلم العيادة.');
+        return;
+      }
+      this.bookings.update((list) => list.map((b) => (b.id === id ? { ...b, status: 'cancelled' as BookingStatus } : b)));
+      void this.loadAvailability();
+    } catch {
+      this.listError.set('مفيش اتصال بالسيرفر. جرّب تاني.');
     }
   }
 }

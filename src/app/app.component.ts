@@ -52,7 +52,7 @@ import { BookingComponent } from './booking.component';
               <span class="bg-gradient-to-l from-brand-600 to-emerald-400 bg-clip-text text-transparent"> في أقل من دقيقة</span>
             </h1>
             <p class="mt-5 max-w-xl text-base leading-relaxed text-slate-600 dark:text-slate-300">
-              عيادة نور بتجمع نخبة الأطباء في كل التخصصات. اختار الدكتور والميعاد المناسب ليك، وهيوصلك تأكيد الحجز على موبايلك فورًا.
+              عيادة نور بتجمع نخبة الأطباء في كل التخصصات. اختار الدكتور والميعاد المناسب ليك، وهتستلم كود حجزك على طول وتقدر تتابع حجزك أو تلغيه في أي وقت.
             </p>
             <div class="mt-7 flex flex-wrap items-center gap-3">
               <button (click)="svc.openBooking()" class="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-3.5 text-sm font-bold text-white shadow-xl shadow-brand-600/25 transition hover:-translate-y-0.5 hover:bg-brand-700">
@@ -226,6 +226,10 @@ import { BookingComponent } from './booking.component';
             </div>
             <button (click)="svc.openBooking()" class="self-start rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-700 sm:self-auto">حجز جديد</button>
           </div>
+
+          @if (svc.listError()) {
+            <p class="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">{{ svc.listError() }}</p>
+          }
 
           @if (svc.upcoming().length === 0 && svc.pastBookings().length === 0) {
             <div class="card mt-6 flex flex-col items-center gap-3 p-10 text-center">
